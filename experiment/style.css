@@ -1,0 +1,182 @@
+html, body {
+  margin: 0;
+  font-family: system-ui, sans-serif;
+}
+
+/* Caption, painting and rating stacked in one screen. A trial starts with the caption alone
+   (main has the class "cue", see experiment.js) and goes on, when the caption is clicked,
+   with the three of them. The caption and the rating must then stay at the same place on
+   screen whatever the painting's size or shape, so that (webcam) eye-tracking can tell
+   looking at the caption from rating: the caption box has a fixed size, the rating is the
+   same on every trial, and the painting is positioned inside its own box, which takes the
+   height left, so it cannot move them. */
+main {
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  height: 100vh;
+  height: 100dvh; /* excludes the phone browser's toolbars */
+  max-width: 800px;
+  margin: 0 auto;
+  padding: 1rem;
+  box-sizing: border-box;
+}
+
+/* The caption, as the notice next to a painting in a museum: a logo, and to its right two
+   lines of text (captions.js). Its box holds a fixed number of rows of text, as the lines can
+   wrap; the logo and the text are in the middle of its height, so the logo is always at the
+   same place. */
+#label {
+  --rows: 4;
+  justify-self: center;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 30em;
+  height: calc(var(--rows) * 1.3em + 2 * 0.6em + 2px); /* the rows, the padding and the border */
+  padding: 0.6em;
+  display: flex;
+  align-items: center;
+  gap: 0.7em;
+  background: #fbfaf6;
+  border: 1px solid #d8d4c8;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.18);
+  font-size: min(1.05rem, 3.9vw); /* smaller on phones, so that the longest captions fit the box */
+  line-height: 1.3;
+  transition: translate 0.4s, scale 0.15s, box-shadow 0.15s;
+}
+
+/* On a phone the text is narrower: the first line can wrap onto three rows and the second
+   onto two */
+@media (max-width: 480px) {
+  #label {
+    --rows: 5;
+  }
+}
+
+/* Alone, the caption is in the middle of the screen (moved down from its place at the top,
+   to which it slides back when clicked) and reacts to the pointer, to show it can be clicked */
+.cue #label {
+  translate: 0 calc(50vh - 1rem - 50%);
+  translate: 0 calc(50dvh - 1rem - 50%);
+  cursor: pointer;
+  transition: scale 0.15s, box-shadow 0.15s; /* a new caption is in the middle at once */
+}
+
+.cue #label:hover {
+  scale: 1.04;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.28);
+}
+
+.cue #label:active {
+  scale: 0.99;
+}
+
+/* On a touch screen nothing can hover, so a hint under the caption says it can be tapped.
+   It is out of the flow, so it takes no room and leaves with the "cue" class. */
+@media (hover: none) {
+  #label {
+    position: relative;
+  }
+
+  .cue #label::after {
+    content: "Tap to see the painting";
+    position: absolute;
+    top: 100%;
+    left: 0;
+    right: 0;
+    margin-top: 0.9em;
+    text-align: center;
+    font-size: 0.9em;
+    color: #777;
+  }
+}
+
+/* The painting and the rating fade in when the caption is clicked, and go at once after a
+   rating. Hidden, they keep their room. */
+#stage, #rating {
+  transition: opacity 0.4s;
+}
+
+.cue #stage, .cue #rating {
+  opacity: 0;
+  visibility: hidden;
+  transition: none;
+}
+
+#stage {
+  position: relative;
+  min-height: 0;
+  margin-top: 1rem;
+}
+
+/* All logos are a black mark filling the same square (logos/), so that none stands out by
+   its colour or its size */
+#logo {
+  flex: none;
+  width: 2.4em;
+  height: 2.4em;
+}
+
+#label p {
+  margin: 0;
+}
+
+#what {
+  font-weight: 600;
+}
+
+#image {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+#rating {
+  margin-top: 1rem;
+  text-align: center;
+}
+
+#slider {
+  width: 100%;
+  margin-top: 0.5rem;
+}
+
+.anchors {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.9rem;
+}
+
+#meaning-question {
+  margin: 1rem 0 0.5rem;
+}
+
+/* Seven buttons in a row; the chosen one is filled */
+#meaning {
+  display: flex;
+  gap: 0.4rem;
+  margin-bottom: 0.3rem;
+}
+
+#meaning button {
+  flex: 1;
+  padding: 0.5rem 0;
+  font-size: 1rem;
+  background: #fff;
+  border: 1px solid #999;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+#meaning button.chosen {
+  background: #333;
+  border-color: #333;
+  color: #fff;
+}
+
+#next {
+  margin-top: 1rem;
+  padding: 0.5rem 2rem;
+  font-size: 1rem;
+}

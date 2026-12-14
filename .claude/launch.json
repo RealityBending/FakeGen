@@ -1,0 +1,64 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "experiment",
+      "runtimeExecutable": "python",
+      "runtimeArgs": [
+        "-m",
+        "http.server",
+        "8765",
+        "--bind",
+        "127.0.0.1",
+        "--directory",
+        "experiment"
+      ],
+      "port": 8765
+    },
+    {
+      "name": "experiment-alt",
+      "runtimeExecutable": "python",
+      "runtimeArgs": [
+        "-m",
+        "http.server",
+        "8767",
+        "--bind",
+        "127.0.0.1",
+        "--directory",
+        "experiment"
+      ],
+      "port": 8767,
+      "autoPort": false
+    },
+    {
+      "name": "experiment-captions",
+      "runtimeExecutable": "python",
+      "runtimeArgs": [
+        "-m",
+        "http.server",
+        "8771",
+        "--bind",
+        "127.0.0.1",
+        "--directory",
+        "experiment"
+      ],
+      "port": 8771,
+      "autoPort": false
+    },
+    {
+      "name": "experiment-timing",
+      "runtimeExecutable": "python",
+      "runtimeArgs": [
+        "-m",
+        "http.server",
+        "8773",
+        "--bind",
+        "127.0.0.1",
+        "--directory",
+        "experiment"
+      ],
+      "port": 8773,
+      "autoPort": false
+    }
+  ]
+}

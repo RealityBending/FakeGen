@@ -1,0 +1,538 @@
+---
+title: "Stimulus selection"
+editor: source
+editor_options:
+  chunk_output_type: console
+format:
+  html:
+    code-fold: true
+    toc: true
+    toc-depth: 3
+    embed-resources: true
+execute:
+  cache: false
+  warning: false
+  message: false
+---
+
+Task 1 (the AI-penalty) needs a small set of stimuli of each kind. Each section below takes one kind and selects from the data of an earlier study in which the same stimuli were rated after a label saying they were made by AI or by a human. For each, two questions:
+
+1. Which stimuli give the **largest** penalty (rating under the AI label minus rating under the human label)?
+2. Which stimuli give the **most variable** penalty between people?
+
+The second has priority: Task 1 is meant to tell people apart, so the stimuli are chosen to make people's penalties differ as much as possible.
+
+```{r}
+library(tidyverse)
+library(glmmTMB)
+library(gt)
+
+# Helpers shared by the sections. `dat` has one row per trial, with columns Participant,
+# Item, Condition ("AI" or "Human"), AI (+0.5 / -0.5) and the rating columns in `outcomes`.
+
+# Per-item penalty and change in spread, from person-centred ratings (each person's mean
+# removed, which takes out how generous a rater is).
+item_stats <- function(dat, outcomes) {
+  dat |>
+    pivot_longer(all_of(outcomes), names_to = "Outcome", values_to = "y") |>
+    mutate(y = y - mean(y), .by = c(Participant, Outcome)) |>
+    summarise(m = mean(y), s = sd(y), .by = c(Item, Outcome, Condition)) |>
+    pivot_wider(names_from = Condition, values_from = c(m, s)) |>
+    transmute(Item, Outcome, Penalty = m_AI - m_Human, LogSDRatio = log(s_AI / s_Human))
+}
+
+item_means <- function(dat, outcomes) {
+  dat |>
+    pivot_longer(all_of(outcomes), names_to = "Outcome", values_to = "y") |>
+    summarise(Mean = mean(y), .by = c(Item, Outcome))
+}
+
+# Mean penalty and its spread across items and people (random-slope SDs), and a
+# likelihood-ratio test of an item-specific penalty.
+penalty_variance <- function(dat, outcomes) {
+  map_dfr(outcomes, function(y) {
+    m1 <- glmmTMB(as.formula(paste(y, "~ AI + (1 + AI | Participant) + (1 + AI | Item)")), data = dat)
+    m0 <- glmmTMB(as.formula(paste(y, "~ AI + (1 + AI | Participant) + (1 | Item)")), data = dat)
+    v <- VarCorr(m1)$cond
+    tibble(Outcome = y,
+           `Mean penalty` = fixef(m1)$cond[["AI"]],
+           `SD across items` = attr(v$Item, "stddev")[["AI"]],
+           `SD across people` = attr(v$Participant, "stddev")[["AI"]],
+           `p (item-specific penalty)` = anova(m0, m1)$`Pr(>Chisq)`[2])
+  })
+}
+
+# Reliability of a ranking of items: participants split into random halves, item statistics
+# correlated across items between halves, Spearman-Brown corrected to the full sample.
+sb <- function(r) 2 * r / (1 + r)
+ranking_reliability <- function(dat, outcomes, n = 300) {
+  ppl <- unique(dat$Participant)
+  map_dfr(1:n, function(i) {
+    h <- sample(ppl, length(ppl) / 2)
+    a <- filter(dat, Participant %in% h)
+    b <- filter(dat, !Participant %in% h)
+    inner_join(left_join(item_stats(a, outcomes), item_means(a, outcomes), by = c("Item", "Outcome")),
+               left_join(item_stats(b, outcomes), item_means(b, outcomes), by = c("Item", "Outcome")),
+               by = c("Item", "Outcome")) |>
+      summarise(Mean = cor(Mean.x, Mean.y),
+                Penalty = cor(Penalty.x, Penalty.y),
+                LogSDRatio = cor(LogSDRatio.x, LogSDRatio.y), .by = Outcome)
+  }) |>
+    summarise(across(c(Mean, Penalty, LogSDRatio), ~ sb(mean(.x))), .by = Outcome)
+}
+
+# Reliability of a person's penalty: each person's trials of each label split into random
+# halves, the half-penalties correlated across people. Ratings are first centred on each
+# item's mean, as a mixed model would. Returns the correlation between halves, each with
+# `k_half` trials per label (half of what people saw).
+person_reliability <- function(dat, outcomes, n = 200) {
+  centred <- dat |>
+    pivot_longer(all_of(outcomes), names_to = "Outcome", values_to = "y") |>
+    mutate(y = y - mean(y), .by = c(Item, Outcome))
+  map_dfr(1:n, function(i) {
+    centred |>
+      mutate(half = sample(rep(1:2, length.out = n())), .by = c(Participant, Condition, Outcome)) |>
+      summarise(m = mean(y), .by = c(Participant, Outcome, Condition, half)) |>
+      mutate(Penalty = m[Condition == "AI"] - m[Condition == "Human"], .by = c(Participant, Outcome, half)) |>
+      distinct(Participant, Outcome, half, Penalty) |>
+      pivot_wider(names_from = half, values_from = Penalty, names_prefix = "h") |>
+      summarise(r = cor(h1, h2, use = "complete.obs"), .by = Outcome)
+  }) |>
+    summarise(r = mean(r), .by = Outcome)
+}
+
+# Spearman-Brown projection from a reliability measured with k0 trials to k trials.
+project <- function(rel, k0, k) {
+  f <- k / k0
+  f * rel / (1 + (f - 1) * rel)
+}
+
+# Which items tell people apart best. For each trial, the rater's own penalty (Theta) is
+# computed from their other trials. A rating reflects it to the extent that it moves with
+# Theta in opposite directions under the two labels: the AI x Theta slope, the "loading".
+# `items` has one row per Item and the columns named in `moderators`, which are standardised.
+# Returns the average loading and how much it changes per SD of each moderator.
+penalty_loading <- function(dat, outcomes, items, moderators) {
+  loo <- dat |>
+    pivot_longer(all_of(outcomes), names_to = "Outcome", values_to = "y") |>
+    mutate(y = y - mean(y), .by = c(Item, Outcome, Condition)) |>
+    mutate(sA = sum(y[AI > 0]), nA = sum(AI > 0), sH = sum(y[AI < 0]), nH = sum(AI < 0),
+           .by = c(Participant, Outcome)) |>
+    mutate(Theta = if_else(AI > 0, (sA - y) / (nA - 1) - sH / nH, sA / nA - (sH - y) / (nH - 1))) |>
+    left_join(mutate(items, across(all_of(moderators), ~ as.numeric(scale(.x)))), by = "Item")
+  f <- paste("y ~ AI * Theta * (", paste(moderators, collapse = " + "), ") + (1 | Participant)")
+  terms <- c("AI:Theta", paste0("AI:Theta:", moderators))
+  map_dfr(outcomes, function(o) {
+    s <- summary(glmmTMB(as.formula(f), data = filter(loo, Outcome == o)))$coefficients$cond
+    tibble(Outcome = o, Term = c("Average", moderators),
+           Loading = s[terms, "Estimate"], p = s[terms, "Pr(>|z|)"])
+  })
+}
+
+# Thumbnail of an image (local path or URL), written to a temporary file for
+# gt::local_image(), which embeds it in the page. Twice the display height, for sharpness.
+thumbnail <- function(file, height = 90) {
+  out <- tempfile(fileext = ".jpg")
+  img <- magick::image_scale(magick::image_read(file), paste0("x", 2 * height))
+  magick::image_write(img, out, format = "jpeg", quality = 80)
+  out
+}
+```
+
+## Paintings
+
+::: {.callout-note title="Summary of the selection (for the Methods)"}
+Paintings were selected from the 48 used in a previous study ([FakeArt](https://github.com/RealityBending/FakeArt)), taken from the Vienna Art Picture System (VAPS; Fekete et al., 2022), with 12 paintings in each of four styles (Classical; Romantic and Realism; Impressionist and Expressionist; Abstract and Avant-garde). In that study, 324 participants rated each painting on beauty, valence, meaning and monetary worth, after a label, randomised per participant and painting, that presented it as an original, a human forgery or AI-generated. We re-analysed these data to find the paintings that best tell people apart in their AI penalty (the rating when labelled AI-generated minus when labelled original). Paintings did not differ reliably in the size of their penalty, nor in how much it varied between participants, beyond how much they were valued: the ratings of more valued paintings tended to follow participants' own penalty more closely. Within each style, we selected the four most beautiful paintings, and the painting at the middle rank of beauty to keep some contrast within the set, for a total of 20 paintings. One painting, a nude, was excluded beforehand to avoid overlap with the erotic stimuli.
+:::
+
+### Data
+
+The candidates are the 48 VAPS paintings of [FakeArt](https://github.com/RealityBending/FakeArt): 324 participants rated each painting once, after a label drawn at random per participant and painting ("Original", "Human Forgery" or "AI-Generated"). Only the Original (human) and AI-Generated trials are used to compute penalties. The Forgery trials are kept aside as an independent measure of how each painting is valued. All ratings are on 0–1 (FakeArt's cleaning): Beauty (slider), Valence (7 points), Meaning (0–6), Worth (6 money brackets, $0 to $100k). Appraisal is their mean.
+
+```{r}
+art_outcomes <- c("Beauty", "Valence", "Meaning", "Worth", "Appraisal")
+
+art_raw <- read.csv("https://raw.githubusercontent.com/RealityBending/FakeArt/main/data/data_task.csv") |>
+  mutate(Appraisal = (Beauty + Valence + Meaning + Worth) / 4)
+
+art <- art_raw |>
+  filter(Condition %in% c("Human Original", "AI-Generated")) |>
+  mutate(Condition = if_else(Condition == "AI-Generated", "AI", "Human"),
+         AI = if_else(Condition == "AI", 0.5, -0.5))
+
+art_items <- item_stats(art, art_outcomes)
+```
+
+Each painting was seen under each label by `r min(table(art$Item, art$Condition))` to `r max(table(art$Item, art$Condition))` people.
+
+### Do paintings differ in their penalty?
+
+Mixed models per rating, `y ~ AI + (1 + AI | Participant) + (1 + AI | Item)`. The table compares the average penalty with its spread across paintings and across people (SDs of the random slopes). The likelihood-ratio test compares this model with one without a painting-specific penalty.
+
+```{r}
+penalty_variance(art, art_outcomes) |>
+  mutate(across(2:4, ~ sprintf("%.1f%%", 100 * .x)),
+         across(5, ~ format.pval(.x, digits = 2, eps = 0.001))) |>
+  knitr::kable(align = "lrrrr")
+```
+
+The penalty is about as large as its spread across people, but varies little across paintings: by 0–3% of the scale, against 5–10% across people. For Beauty, a painting-specific penalty does not improve the fit at all. For Meaning, Worth and Appraisal it does, but the painting slopes are perfectly correlated with the painting intercepts (singular fits): what varies is tied to how highly a painting is rated (below), not a sensitivity of its own.
+
+### Can paintings be ranked reliably?
+
+Participants split at random into two halves (300 times); each painting's statistics computed in each half and correlated across the 48 paintings. The Spearman-Brown correction gives the reliability of a ranking made on the full sample. The painting's mean rating is shown for contrast.
+
+```{r}
+set.seed(1)
+ranking_reliability(art, art_outcomes) |>
+  rename(`Mean rating` = Mean, `Penalty (AI − Original)` = Penalty,
+         `Change in spread (log SD ratio)` = LogSDRatio) |>
+  mutate(across(where(is.numeric), ~ sprintf("%.2f", .x))) |>
+  knitr::kable(align = "lrrr")
+```
+
+Paintings differ reliably in how much they are liked, but not in what the AI label costs them: a ranking of the observed penalties would replicate at about zero for Beauty, Valence, Meaning and Appraisal, and at about 0.5 for Worth, where it follows how much the painting is valued (next section). Picking the paintings with the largest observed penalties would pick noise, and their penalty would shrink back to the average in a new sample.
+
+The same holds for question 2. A painting whose penalty varied more between people would show a larger spread of ratings under the AI label than under the Original label. That change in spread does not replicate either (reliability ≤ 0.23), and where it exists it follows the painting's mean, as a floor would.
+
+### What does predict the penalty: how much a painting is valued
+
+The painting's mean rating under the third label, Forgery, measures how much it is valued independently of the two conditions that define the penalty.
+
+```{r}
+#| fig-width: 12
+#| fig-height: 3.5
+
+art_baseline <- art_raw |>
+  filter(Condition == "Human Forgery") |>
+  pivot_longer(all_of(art_outcomes), names_to = "Outcome", values_to = "y") |>
+  summarise(Baseline = mean(y), .by = c(Item, Outcome))
+
+art_plot <- art_items |>
+  left_join(art_baseline, by = c("Item", "Outcome")) |>
+  mutate(Outcome = factor(Outcome, levels = art_outcomes))
+
+art_lab <- art_plot |>
+  summarise(r = cor(Penalty, Baseline), .by = Outcome) |>
+  mutate(label = sprintf("r = %.2f", r))
+
+art_plot |>
+  ggplot(aes(x = Baseline, y = Penalty)) +
+  geom_hline(yintercept = 0, linetype = "dotted") +
+  geom_point(alpha = 0.6) +
+  geom_smooth(method = "lm", formula = y ~ x, color = "#E91E63") +
+  geom_text(data = art_lab, aes(label = label), x = -Inf, y = Inf, hjust = -0.1, vjust = 1.5) +
+  facet_wrap(~Outcome, scales = "free_x", nrow = 1) +
+  labs(x = "Mean rating under the Forgery label", y = "Penalty (AI − Original)") +
+  theme_minimal()
+```
+
+The more a painting is valued, the more the AI label takes away from its Meaning and Worth (paintings valued at almost nothing have little left to lose). For Beauty and Valence the relation is weak. The styles and the valence–arousal quadrants barely differ (FakeArt also found that affect shapes the ratings but not the penalty):
+
+```{r}
+art_items |>
+  filter(Outcome == "Appraisal") |>
+  left_join(distinct(art_raw, Item, Style, Emotion), by = "Item") |>
+  pivot_longer(c(Style, Emotion), names_to = "Factor", values_to = "Level") |>
+  summarise(`Mean penalty (Appraisal)` = sprintf("%.1f%%", 100 * mean(Penalty)),
+            `SD across its paintings` = sprintf("%.1f%%", 100 * sd(Penalty)), .by = c(Factor, Level)) |>
+  arrange(desc(Factor), Level) |>
+  knitr::kable()
+```
+
+### Between-person variability belongs to people, not paintings
+
+The penalty varies a lot between people (above), whichever paintings they see, so any painting carries it. How well it is measured depends on the number of trials and on the rating. Each FakeArt participant saw about 16 paintings per label, so each half has about 8; the Spearman-Brown formula projects the reliability to other numbers of paintings per label.
+
+```{r}
+set.seed(2)
+art_rel <- person_reliability(art, art_outcomes)
+art_rel |>
+  mutate(`4` = project(r, 8, 4), `8` = project(r, 8, 8), `10` = project(r, 8, 10), `12` = project(r, 8, 12),
+         `16 (FakeArt)` = project(r, 8, 16), `24` = project(r, 8, 24), `32` = project(r, 8, 32)) |>
+  select(-r) |>
+  mutate(across(where(is.numeric), ~ sprintf("%.2f", .x))) |>
+  knitr::kable(caption = "Reliability of a person's penalty, by number of paintings per label")
+```
+
+Worth is the most reliable measure of the penalty as well as the most sensitive one. Beauty, the rating most studies use, is the least reliable. With 10 paintings per label (20 in all), Worth still reaches about 0.66, and Beauty only 0.28. Task 1 has four conditions of 5 paintings each (see Captions), so its contrast between the 5 originals and the 10 AI-labelled paintings is worth about 6.7 paintings per label (the harmonic mean of 5 and 10): `r sprintf("%.2f", project(art_rel$r[art_rel$Outcome == "Worth"], 8, 20 / 3))` for Worth and `r sprintf("%.2f", project(art_rel$r[art_rel$Outcome == "Beauty"], 8, 20 / 3))` for Beauty.
+
+### How human do paintings look?
+
+The manipulation rests on participants believing the labels, which may be harder for a painting that looks unmistakably made by a person. In FakeArt's Phase 2, after a partial reveal ("some labels were randomised"), participants judged whether each painting was made by AI or by a human (`Reality`, a slider from AI to Human). For each painting, the share judging it human (above the midpoint) is averaged over the three labels, so that the mix of labels a painting happened to get does not bias it.
+
+```{r}
+human_share <- function(dat) {
+  dat |>
+    summarise(p = mean(Reality > 0.5), .by = c(Item, Condition)) |>
+    summarise(Human = mean(p), .by = Item)
+}
+
+art_rb <- filter(art_raw, !is.na(Reality))
+art_reality <- human_share(art_rb)
+
+set.seed(3)
+art_rb_ppl <- unique(art_rb$Participant)
+art_human_rel <- map_dbl(1:200, function(i) {
+  h <- sample(art_rb_ppl, length(art_rb_ppl) / 2)
+  j <- inner_join(human_share(filter(art_rb, Participant %in% h)),
+                  human_share(filter(art_rb, !Participant %in% h)), by = "Item")
+  cor(j$Human.x, j$Human.y)
+}) |> mean() |> sb()
+
+art_hv <- art_items |>
+  filter(Outcome %in% c("Appraisal", "Worth")) |>
+  left_join(art_baseline, by = c("Item", "Outcome")) |>
+  left_join(art_reality, by = "Item")
+partial_r <- function(y, x, z) cor(resid(lm(y ~ z)), resid(lm(x ~ z)))
+art_human_stats <- art_hv |>
+  summarise(r_value = cor(Human, Baseline), r_partial = partial_r(Penalty, Human, Baseline), .by = Outcome)
+
+art_reality |>
+  left_join(distinct(art_raw, Item, Style), by = "Item") |>
+  summarise(`Judged human (mean)` = sprintf("%.0f%%", 100 * mean(Human)),
+            Range = sprintf("%.0f–%.0f%%", 100 * min(Human), 100 * max(Human)), .by = Style) |>
+  knitr::kable()
+```
+
+How human a painting looks is a stable property of it: the split-half reliability of the share is `r sprintf("%.2f", art_human_rel)`, across `r n_distinct(art_rb$Participant)` participants, with abstract works judged the most AI-like. It goes with value (r = `r sprintf("%.2f", art_human_stats$r_value[art_human_stats$Outcome == "Appraisal"])` with the Forgery-label Appraisal: beautiful works are taken to be human), but once value is accounted for it does not predict the penalty (partial r = `r sprintf("%.2f", art_human_stats$r_partial[art_human_stats$Outcome == "Appraisal"])` for Appraisal, `r sprintf("%.2f", art_human_stats$r_partial[art_human_stats$Outcome == "Worth"])` for Worth). Phase 2 also came after the labels and the ratings, so it is not a clean measure of how plausible an AI origin is to begin with; Task 2 can give one. Whether it should constrain the selection is tested next.
+
+### Which paintings tell people apart?
+
+A painting is useful for telling people apart if its ratings follow the rater's own penalty: people with a large penalty rate it much lower under the AI label, people with none rate it the same. For each trial, the rater's penalty is computed from their other trials, and the rating is regressed on label × that penalty. The slope (the painting's *loading*) would be 1 for every painting if all carried people's penalties equally, and less in practice because a penalty measured on 16 paintings per label is noisy. The model tests whether the loading depends on three properties of the painting: its value, how human it looks, and how clear its origin looks (the distance of the share judging it human from 50%, in either direction). Value is measured in two ways, both under the Forgery label: the overall Appraisal, and Beauty alone, the rating Task 1 is likely to collect. The two overlap too much to enter the same model, so Beauty is tested in a second model, in place of Appraisal.
+
+```{r}
+art_props <- art_baseline |>
+  filter(Outcome %in% c("Appraisal", "Beauty")) |>
+  pivot_wider(names_from = Outcome, values_from = Baseline) |>
+  rename(ValueAll = Appraisal, ValueBeauty = Beauty) |>
+  left_join(art_reality, by = "Item") |>
+  mutate(Clear = abs(Human - 0.5))
+
+art_loading <- bind_rows(
+  penalty_loading(art, art_outcomes, art_props, c("ValueAll", "Human", "Clear")),
+  penalty_loading(art, art_outcomes, art_props, c("ValueBeauty", "Human", "Clear")) |> filter(Term == "ValueBeauty"))
+
+art_loading |>
+  mutate(cell = if_else(Term == "Average", sprintf("%.2f", Loading),
+                        sprintf("%+.0f%% (p = %.3f)", 100 * Loading / Loading[Term == "Average"], p)),
+         .by = Outcome) |>
+  select(Outcome, Term, cell) |>
+  pivot_wider(names_from = Term, values_from = cell) |>
+  select(Outcome, `Average loading` = Average, `Per SD of overall value` = ValueAll,
+         `Per SD of Beauty` = ValueBeauty, `Per SD of looking human` = Human, `Per SD of clear origin` = Clear) |>
+  knitr::kable(align = "lrrrrr",
+               caption = "Loading of a painting on people's penalty, and its change with the painting's properties")
+```
+
+Value is the one property that helps: a painting one SD more valued carries people's Worth penalty about 12% better. The gain is of similar size but less certain for Appraisal and Beauty, and close to nothing for Valence and Meaning. Beauty alone (r = `r sprintf("%.2f", cor(art_props$ValueAll, art_props$ValueBeauty))` with overall value across paintings) is a weaker guide: it helps for the Worth penalty, but not reliably for the Beauty penalty itself. A valued painting has more to lose, so people who discount AI-made work can show it; on a painting nobody values, everyone is at the floor. How human a painting looks does not help: paintings that look human carry the penalty no better (if anything slightly worse), and paintings of ambiguous origin, on which either label is equally believable, carry it no better than those whose origin looks clear. With the previous section (looking human does not change the size of the penalty either), there is no ground for leaving paintings out on how human they look, on either side. This is a result about paintings, each described by the average judgement of all raters. It does not bear on FakeArt's finding that, trial by trial, what a person believes about a painting goes with how they rate it and with the label it carried.
+
+### Selection
+
+The aim is a set that spreads people as far apart as possible in their penalty, and value is the only handle on that. Task 1 is likely to collect a Beauty rating only, so value is taken here as the painting's mean Beauty (over all 324 raters and all labels). This is the simpler rule to report, although overall Appraisal was the slightly better guide to which paintings tell people apart (above). The rule: within each of FakeArt's four styles, the four most beautiful paintings and one from the middle of the style's list (`picks`): 20 paintings, 5 for each of Task 1's four conditions (see Captions). No painting is left out for how human it looks. One is left out for its content (`art_exclude`): *Monterey Jackie*, a nude, too close to the erotic stimuli of the same task. The full ranking, with every painting's statistics, is written to `paintings_selection.csv`.
+
+```{r}
+picks <- function(n) c(1:4, round(n / 2))  # positions in a style's list, most beautiful first
+art_exclude <- c("21019.jpg")              # Monterey Jackie (Ramos)
+
+# Baseline: mean Beauty over all labels (BaselineHuman and BaselineForgery: under one label, for comparison)
+art_info <- art_raw |>
+  summarise(Baseline = mean(Beauty), BaselineHuman = mean(Beauty[Condition == "Human Original"]),
+            .by = c(Item, Title, Artist, Style, Emotion, Norms_Liking)) |>
+  mutate(Artist = str_replace_all(Artist, "`", "’"))  # VAPS writes O`Keeffe, which Markdown reads as code
+
+# Observed Beauty penalty of each painting
+art_obs <- art |>
+  mutate(y = Beauty - mean(Beauty), .by = Participant) |>
+  summarise(Observed = mean(y[AI > 0]) - mean(y[AI < 0]),
+            SE = sqrt(var(y[AI > 0]) / sum(AI > 0) + var(y[AI < 0]) / sum(AI < 0)),
+            .by = Item)
+
+art_sel <- art_info |>
+  left_join(art_obs, by = "Item") |>
+  left_join(art_reality, by = "Item") |>
+  left_join(select(filter(art_baseline, Outcome == "Beauty"), Item, BaselineForgery = Baseline), by = "Item") |>
+  mutate(Excluded = Item %in% art_exclude) |>
+  arrange(Style, desc(Baseline)) |>
+  mutate(Position = if_else(Excluded, NA_integer_, cumsum(!Excluded)), .by = Style) |>
+  mutate(Selected = Position %in% picks(sum(!Excluded)), .by = Style) |>
+  mutate(Rank = rank(-Baseline))
+
+write.csv(art_sel, "paintings_selection.csv", row.names = FALSE)
+```
+
+The mean over all labels is used rather than the mean under the human label, the reference condition. The two rank the paintings alike (r = `r sprintf("%.2f", cor(art_sel$Baseline, art_sel$BaselineHuman))`), because the label shifts all paintings by about the same amount. The mean over all labels rests on three times as many ratings. And it is less tied to the penalty: the penalty is the AI mean minus the human-label mean, so a painting rated high by chance under the human label gets both a higher baseline and a larger penalty (r = `r sprintf("%.2f", cor(art_sel$Observed, art_sel$BaselineHuman))` between the two, against `r sprintf("%.2f", cor(art_sel$Observed, art_sel$BaselineForgery))` with the mean under the Forgery label, which shares no trial with the penalty).
+
+Why not only the most beautiful paintings, and why not some of the least beautiful? The first table shows where ratings pile up at the ends of the scales, by position in the style's list.
+
+```{r}
+pct <- function(x) sprintf("%.0f%%", 100 * x)
+
+art |>
+  inner_join(select(filter(art_sel, !Excluded), Item, Position), by = "Item") |>
+  mutate(Paintings = case_when(Position <= 4 ~ "Four most beautiful",
+                               Position > max(Position) - 3 ~ "Three least beautiful",
+                               TRUE ~ "In between"), .by = Style) |>
+  mutate(Paintings = factor(Paintings, levels = c("Four most beautiful", "In between", "Three least beautiful"))) |>
+  summarise(`Beauty (human label)` = sprintf("%.2f", mean(Beauty[AI < 0])),
+            `Beauty at the top (human label)` = pct(mean(Beauty[AI < 0] >= 0.95)),
+            `Beauty at the bottom (AI label)` = pct(mean(Beauty[AI > 0] <= 0.05)),
+            `Worth at $0 (AI label)` = pct(mean(Worth[AI > 0] <= 0.001)),
+            .by = Paintings) |>
+  arrange(Paintings) |>
+  knitr::kable(align = "lrrrr", caption = "Ratings at the ends of the scales, by the painting's position in its style")
+```
+
+On Beauty, neither end of the scale gets in the way: few ratings reach the top even for the most beautiful paintings, and few reach the bottom even for the least beautiful under the AI label. The floor that weighs on the least valued paintings is on Worth, where over half of their ratings are at $0. So ceiling and floor do not decide between the alternatives for a Beauty rating; how well each set tells people apart does (second table). One more consideration: every FakeArt participant rated each painting among 47 others of all levels, and people rate relative to what else they see, so a set of only beautiful paintings would be a context these data say nothing about. One mid-ranked painting per style keeps some contrast in the set. In the second table, the spread of the penalty across people is the random-slope SD of a model fitted to the set's paintings only.
+
+```{r}
+by_style <- function(f) filter(mutate(filter(art_sel, !Excluded), keep = Position %in% f(n()), .by = Style), keep)
+
+art_sets <- bind_rows(mutate(filter(art_sel, Selected), Set = "Selected (4 most beautiful + middle)"),
+                      mutate(by_style(function(n) 1:5), Set = "5 most beautiful"),
+                      mutate(by_style(function(n) c(1:4, n)), Set = "4 most beautiful + least beautiful"),
+                      mutate(art_sel, Set = "All 48"))
+
+art_spread <- map_dfr(unique(art_sets$Set), function(s) {
+  set_items <- art_sets$Item[art_sets$Set == s]
+  penalty_variance(filter(art, Item %in% set_items), c("Beauty", "Worth")) |>
+    transmute(Set = s, Outcome, SD = `SD across people`)
+}) |>
+  pivot_wider(names_from = Outcome, values_from = SD, names_prefix = "SD_")
+
+art_sets |>
+  summarise(Paintings = n(),
+            Negative = sum(str_detect(Emotion, "Negative")),
+            Beauty = sprintf("%.2f (%.2f–%.2f)", mean(Baseline), min(Baseline), max(Baseline)),
+            `Beauty penalty` = sprintf("%.1f%%", 100 * mean(Observed)),
+            `Judged human` = sprintf("%.0f%% (%.0f–%.0f%%)", 100 * mean(Human), 100 * min(Human), 100 * max(Human)),
+            .by = Set) |>
+  left_join(art_spread, by = "Set") |>
+  mutate(across(starts_with("SD_"), ~ sprintf("%.1f%%", 100 * .x))) |>
+  rename(`Penalty SD across people (Beauty)` = SD_Beauty, `(Worth)` = SD_Worth) |>
+  knitr::kable(align = "lrrrrrrr", caption = "The selected set against alternatives (per style) and all 48 paintings")
+```
+
+In FakeArt's own data, people's Beauty penalties are more spread out on the selected set than on the five most beautiful paintings of each style, than with the least beautiful painting of each style, or than over all 48. For Worth, the selected set comes just behind the five most beautiful and ahead of the other two. This is the same sample, and these SDs are imprecise for sets of 20 paintings (each person saw about seven of them per label), but the paintings were chosen on their mean Beauty, not on that spread. Two things are given up by choosing on Beauty. Many of the most beautiful paintings are pleasant landscapes, so few of the set are negative and its content is less varied. And the set covers a limited range of Beauty, so Task 1 will have little power to test whether the penalty depends on it.
+
+```{r}
+art_sel |>
+  filter(Selected) |>
+  mutate(Image = map_chr(paste0("https://raw.githubusercontent.com/RealityBending/FakeArt/main/experiment/stimuli/stimuli/", Item),
+                         thumbnail),
+         Painting = sprintf("<b>%s</b><br><small>%s · %s</small>",
+                            htmltools::htmlEscape(Title), htmltools::htmlEscape(Artist), Item),
+         CI = sprintf("[%.1f, %.1f]", 100 * (Observed - 1.96 * SE), 100 * (Observed + 1.96 * SE))) |>
+  select(Style, Image, Painting, Baseline, Human, Observed, CI, Rank) |>
+  gt(groupname_col = "Style") |>
+  text_transform(locations = cells_body(columns = Image), fn = function(x) local_image(x, height = 90)) |>
+  fmt(columns = Painting, fns = function(x) x) |>  # already HTML
+  fmt_number(columns = Baseline, decimals = 2) |>
+  fmt_percent(columns = Human, decimals = 0) |>
+  fmt_percent(columns = Observed, decimals = 1) |>
+  data_color(columns = Baseline, palette = c("white", "#43A047")) |>
+  data_color(columns = Observed, palette = c("#E91E63", "white")) |>
+  cols_label(Image = "", Painting = "Painting", Baseline = "Beauty (mean)",
+             Human = "Judged human", Observed = "Observed penalty (Beauty)",
+             CI = "95% CI", Rank = "Beauty rank /48") |>
+  cols_align("center", columns = c(Baseline, Human, Observed, CI, Rank)) |>
+  cols_width(Image ~ px(150), Painting ~ px(220), CI ~ px(115)) |>
+  tab_options(quarto.disable_processing = TRUE) |>  # keeps Quarto's row striping off the colours
+  tab_source_note("Colours run from the lowest to the highest value in this table: greener = more beautiful, pinker = larger penalty.")
+```
+
+The observed penalties are shown for reference only: their confidence intervals are about as wide as the whole spread across paintings.
+
+### What this means for Task 1
+
+- Choose mostly the most valued paintings of each style (here by mean Beauty, the rating Task 1 is likely to collect), with a few mid-valued ones for contrast, not those with the largest observed penalty. Valued paintings tell people apart somewhat better, most clearly on Worth. How human a painting looks to people on average was not related to its penalty or to how well it tells people apart, so it is not used to select paintings. A person's own belief about a given painting is another matter: in FakeArt it goes with their rating of it.
+- To study individual differences, what matters is the number of trials per label and the rating. Worth (or another judgement of value) measures the penalty better than Beauty.
+- FakeArt manipulated three labels (Original, Human Forgery, AI-Generated). Task 1 has four conditions, which replicate and extend them: the AI label is split into an imitation of the artist and an original creation (see Captions). The penalties analysed here are FakeArt's Original-vs-AI contrast.
+
+### Captions
+
+Task 1 shows each painting under a two-line caption, as in a catalogue: the first line says what the image is, the second who made it and when. The caption is the manipulation. A painting is presented as a human original, a human copy, an AI imitation of the artist or an AI original, drawn at random per participant, and the captions are written by `experiment/captions.js` from the details below (`experiment/captions.html` lists every caption a painting can get, to check that all are believable).
+
+The human-original caption is true: title and year are those of VAPS (in FakeArt's `stimuli_data.csv`). Two things are added by hand (`art_captions`): the artist's name in reading order, and the subject of the painting in a few words, which completes "a painting of ..." in the prompts of the AI captions. The prompt has to describe the image for an AI origin to be believable. VAPS is corrected in three places (`art_fixes`).
+
+```{r}
+art_captions <- tribble(
+  ~Item,       ~Artist,                      ~Subject,
+  "50815.jpg", "František Kupka",            "overlapping coloured discs and arcs",
+  "51003.jpg", "Georgia O’Keeffe",           "soft blue and white curved forms",
+  "51204.jpg", "Karl Otto Götz",             "explosive strokes of red, yellow and blue",
+  "51208.jpg", "Gerhard Richter",            "scraped layers of red, yellow and green",
+  "11122.jpg", "George Tooker",              "anxious commuters in a subway station",
+  "30201.jpg", "Annibale Carracci",          "a river landscape with boatmen among trees",
+  "30215.jpg", "Philips Koninck",            "a vast flat landscape under towering clouds",
+  "30211.jpg", "Jan van Goyen",              "dunes with peasants under a cloudy sky",
+  "10229.jpg", "Francisco de Zurbarán",      "the young Christ and the Virgin Mary at home",
+  "40224.jpg", "Frans Snyders",              "three monkeys stealing fruit from a basket",
+  "10514.jpg", "Max Slevogt",                "a dancer in a blue dress with a yellow shawl",
+  "30620.jpg", "Émile Bernard",              "a village street with houses and walkers",
+  "10609.jpg", "Georges Seurat",             "cancan dancers on stage above an orchestra",
+  "30622.jpg", "Paul Gauguin",               "a tropical landscape with palm trees",
+  "10632.jpg", "Paul Sérusier",              "a woman with an umbrella in a rainy village",
+  "30408.jpg", "Ferdinand Georg Waldmüller", "tall trees in a sunlit park",
+  "30403.jpg", "Friedrich Gauermann",        "an alpine meadow below a snowy mountain",
+  "31006.jpg", "Georgia O’Keeffe",           "blue hills reflected in a still lake",
+  "41004.jpg", "François Barraud",           "parrot tulips in a glass vase on white cloth",
+  "21022.jpg", "Andy Warhol",                "a man with round glasses on a blue background"
+)
+
+# Corrections to VAPS. `MadeFix` is the latest year the painting can date from (used to date its copies).
+art_fixes <- tribble(
+  ~Item,       ~TitleFix,                                     ~YearFix,       ~MadeFix,
+  "30215.jpg", "A Panoramic Landscape with a Country Estate", NA,             NA,    # "County Estate" in VAPS
+  "31006.jpg", "Lake George",                                 NA,             NA,    # "Ends of Barns" in VAPS, another O'Keeffe of 1922
+  "30403.jpg", NA,                                            "19th century", 1899   # no date in VAPS, and none found
+)
+
+art_stimuli <- art_sel |>
+  filter(Selected) |>
+  select(Item, Style, Title) |>
+  left_join(select(read.csv("../../../FakeArt/experiment/stimuli/stimuli_data.csv"), Item, Date), by = "Item") |>
+  left_join(art_captions, by = "Item") |>
+  left_join(art_fixes, by = "Item") |>
+  transmute(file = Item, style = Style, title = coalesce(TitleFix, Title), artist = Artist,
+            year = coalesce(YearFix, as.character(Date)), made = coalesce(MadeFix, Date), subject = Subject)
+
+art_incomplete <- art_stimuli$file[!complete.cases(art_stimuli)]
+if (length(art_incomplete) > 0) stop("Selected paintings without caption details: ", paste(art_incomplete, collapse = ", "))
+
+knitr::kable(select(art_stimuli, -made))
+```
+
+The image of `31006.jpg` shows hills reflected in a lake: it is O'Keeffe's *Lake George* (1922, San Francisco Museum of Modern Art), not *Ends of Barns*, and a title that does not match the image would give the caption away. Gauermann's painting has no known date, so its caption says "19th century". One date is kept as VAPS gives it although it is doubtful: Bernard was 14 in 1882, and a *Descente sur Molosmes* of his sold at auction is dated 1907.
+
+## Stimulus files
+
+The selected stimuli are copied into `experiment/stimuli/`, one folder per kind, from the local copy of the study they come from (found next to this repo, in `RECHERCHE/Studies/`). Each folder is made to hold exactly the current selection: files no longer selected are deleted. The stimuli of each kind, with the details their captions need, are written to `experiment/stimuli/stimuli.js`, which the experiment reads.
+
+```{r}
+# Copies `files` from `from` into `to` (created if needed), overwriting older copies, and
+# deletes every other file in `to`.
+sync_stimuli <- function(files, from, to) {
+  missing <- files[!file.exists(file.path(from, files))]
+  if (length(missing) > 0) stop("Not found in ", from, ": ", paste(missing, collapse = ", "))
+  dir.create(to, recursive = TRUE, showWarnings = FALSE)
+  old <- setdiff(list.files(to), files)
+  unlink(file.path(to, old))
+  file.copy(file.path(from, files), to, overwrite = TRUE)
+  tibble(Folder = to, Files = length(files), Removed = length(old))
+}
+
+synced <- bind_rows(
+  sync_stimuli(art_sel$Item[art_sel$Selected],
+               from = "../../../FakeArt/experiment/stimuli/stimuli",
+               to = "../stimuli/paintings")
+)
+
+# One array per kind, e.g. stimuli.paintings, with one object per stimulus
+stimuli <- list(paintings = art_stimuli)
+writeLines(enc2utf8(c("// Written by stimuli_selection/selection.qmd: do not edit by hand",
+                      paste0("const stimuli = ", jsonlite::toJSON(stimuli, pretty = TRUE), ";"))),
+           "../stimuli/stimuli.js", useBytes = TRUE)
+
+knitr::kable(synced)
+```

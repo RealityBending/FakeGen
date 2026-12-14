@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>FakeGen captions</title>
+  <style>
+    body { font-family: system-ui, sans-serif; margin: 1.5rem; }
+    table { border-collapse: collapse; }
+    th, td { border-bottom: 1px solid #ccc; padding: 0.5rem 0.8rem; text-align: left; vertical-align: top; }
+    td img { height: 110px; }
+    td p { margin: 0 0 0.3rem; }
+    .what { font-weight: 600; }
+    .long { color: #c62828; }
+    small { color: #555; }
+  </style>
+</head>
+<body>
+  <h1>Every caption a painting can get</h1>
+  <p>Written by <code>captions.js</code> from <code>stimuli/stimuli.js</code>, to read them all and check that each
+    is believable for its painting. The number after a first line is its length in characters, in red above
+    <span id="limit"></span>: longer ones may not fit the caption box on a phone.</p>
+  <p id="ai"></p>
+  <table id="captions"></table>
+  <script src="stimuli/stimuli.js"></script>
+  <script src="captions.js"></script>
+  <script>
+    const limit = 110;
+    document.getElementById("limit").textContent = limit;
+
+    // The second line of the AI captions does not depend on the painting
+    document.getElementById("ai").textContent =
+      "Second line of the AI captions, for all paintings: “Generated with ”, then one of: " +
+      aiModels.map((model) => model.name + ", " + model.year).join(" / ") + ".";
+
+    function cell(painting, condition) {
+      const what = captionWhat(painting, condition);
+      const who = captionWho(painting, condition);
+      const second = condition.startsWith("AI") ? "Generated with …"
+        : who.length === 1 ? who[0]
+        : who[0].replace(/\d+$/, "") + who.map((line) => line.match(/\d+$/)[0]).join(" / ");
+      return `<td><p class="what">${what} <small class="${what.length > limit ? "long" : ""}">${what.length}</small></p>
+        <p>${second}</p></td>`;
+    }
+
+    document.getElementById("captions").innerHTML =
+      "<tr><th></th>" + conditions.map((condition) => `<th>${condition}</th>`).join("") + "</tr>" +
+      stimuli.paintings.map((painting) =>
+        `<tr><td><img src="stimuli/paintings/${painting.file}" alt=""><br><small>${painting.file}</small></td>` +
+        conditions.map((condition) => cell(painting, condition)).join("") + "</tr>").join("");
+  </script>
+</body>
+</html>
