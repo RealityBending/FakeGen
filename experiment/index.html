@@ -31,7 +31,7 @@
     <p>Thank you for considering taking part in this study, conducted by Dr Dominique Makowski from the University of Sussex and his team (see contact information below). Taking part is entirely up to you, and you can decide not to without giving a reason.</p>
 
     <h2>Why have I been invited, and what will I do?</h2>
-    <p>The aim of this study is to understand how people appreciate works of art. You will see a series of paintings, one at a time, each with a caption, and say how beautiful and how meaningful you find each of them. You will then answer a few questions about yourself, such as your age, gender and education. This takes <b>about 10 minutes</b> and is the whole of the study. Some aspects of the study can only be explained once you have finished: you will be told about them at the end.</p>
+    <p>The aim of this study is to understand how people appreciate works of art. You will see a series of paintings, one at a time, each with a caption, and say how beautiful and how meaningful you find each of them, then choose a few favourites among them. You will then answer a few questions about yourself, such as your age, gender and education. This takes <b>about 10 minutes</b> and is the whole of the study. Some aspects of the study can only be explained once you have finished: you will be told about them at the end.</p>
     <p>You will then be offered the choice of carrying on through further questionnaires about yourself (the Abyss test), with feedback on your answers along the way. <b>That second part is entirely optional</b>, carries no additional credit or payment, and you can stop anywhere in it.</p>
     <p>Please make sure that you are attentive and in a quiet environment, and that you have the time to complete the study in one go. You must be 18 or older to take part.</p>
 
@@ -80,6 +80,16 @@
       <button id="next" disabled>Next</button>
     </div>
   </main>
+  <!-- Phase 2, the wall (experiment.js, "THE WALL"): some of the paintings again, without their
+       captions, of which people choose a few. Nothing here may recall the captions. -->
+  <section id="wall" hidden>
+    <p id="wall-question">Imagine that you are the director of a museum, with room for <span id="picks"></span> more paintings on its walls. Which would you hang?<small>Click (or tap) a painting to choose it, and again to change your mind.</small></p>
+    <div id="pieces"></div>
+    <div id="wall-foot"><span id="count"></span><button id="hang" disabled>Done</button></div>
+  </section>
+  <section id="end" hidden><p>End of the prototype.</p></section>
+  <!-- In test mode only (`?test`, experiment.js, "TEST MODE"): skips to the next part -->
+  <button id="skip" hidden title="Test mode: go on to the next part">Skip ⏭</button>
   <script src="stimuli/stimuli.js"></script>
   <script src="captions.js"></script>
   <script src="experiment.js"></script>

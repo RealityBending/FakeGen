@@ -252,3 +252,153 @@ main {
   padding: 0.5rem 2rem;
   font-size: 1rem;
 }
+
+/* Phase 2, the wall: the question at the top, the paintings in a grid that takes the height
+   left, Done at the foot, all in one screen. Each painting sits in the middle of a cell of
+   fixed size, whatever its shape, so that none moves another (and eye-tracking could tell
+   which is looked at): 4 columns on a wide screen, 2 on a tall one (`columns` in the data). */
+#wall {
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  gap: 1rem;
+  height: 100vh;
+  height: 100dvh;
+  max-width: 1000px;
+  margin: 0 auto;
+  padding: 1rem;
+  box-sizing: border-box;
+}
+
+#wall-question {
+  margin: 0 auto;
+  max-width: 34em;
+  text-align: center;
+  line-height: 1.4;
+}
+
+#wall-question small {
+  display: block;
+  margin-top: 0.3em;
+  color: #777;
+}
+
+#pieces {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-auto-rows: minmax(0, 1fr);
+  gap: 1rem;
+  min-height: 0;
+}
+
+@media (orientation: portrait) {
+  #pieces {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.8rem;
+  }
+}
+
+/* A cell is a button, its painting as large as the cell allows (`cqw` and `cqh`, the cell's
+   width and height), less room for the outline of a chosen one */
+.piece {
+  container-type: size;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+
+.piece span {
+  position: relative;
+  display: block;
+}
+
+.piece img {
+  display: block;
+  max-width: calc(100cqw - 14px);
+  max-height: calc(100cqh - 14px);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
+  transition: box-shadow 0.15s, opacity 0.15s;
+}
+
+.piece:hover img {
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+}
+
+.piece:focus-visible {
+  outline: 2px solid #4a7bd0;
+}
+
+/* A chosen painting is outlined, with a tick in its corner */
+.piece.chosen img {
+  outline: 4px solid #333;
+  outline-offset: 2px;
+}
+
+.piece.chosen span::after {
+  content: "✓";
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 1.6em;
+  height: 1.6em;
+  border-radius: 50%;
+  background: #333;
+  color: #fff;
+  font-size: 0.9rem;
+  line-height: 1.6em;
+  text-align: center;
+}
+
+/* Once enough are chosen, the others are dimmed and cannot be chosen */
+#pieces.full .piece:not(.chosen) {
+  cursor: default;
+}
+
+#pieces.full .piece:not(.chosen) img {
+  opacity: 0.4;
+  box-shadow: none;
+}
+
+#wall-foot {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 1.2rem;
+  font-size: 0.95rem;
+  color: #555;
+}
+
+#hang {
+  padding: 0.5rem 2rem;
+  font-size: 1rem;
+}
+
+/* The end of the prototype, run alone (inside the Abyss, the page around it takes over) */
+#end {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  min-height: 100vh;
+  min-height: 100dvh;
+}
+
+/* In test mode only (experiment.js, "TEST MODE"): the button that skips to the next part, in the
+   bottom left corner, clear of Next and Done in the middle, even on a phone */
+#skip {
+  position: fixed;
+  left: 0.5rem;
+  bottom: 0.5rem;
+  z-index: 1;
+  padding: 0.25rem 0.6rem;
+  font-size: 0.75rem;
+  background: #fff3cd;
+  border: 1px dashed #b38600;
+  border-radius: 4px;
+  color: #6b5200;
+  cursor: pointer;
+}
