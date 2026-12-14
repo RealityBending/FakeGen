@@ -152,4 +152,25 @@ next.addEventListener("click", () => {
   }
 });
 
-show();
+// Information and consent come first (index.html, #consent), then the instructions (#intro); the
+// first trial starts when they are left, so that its timing starts then too. Agreeing is told to
+// the page around the task, which keeps and sends nothing before it. A page told that consent was
+// already given (`?consent=given`: a run of the Abyss carried on after a reload) skips the form.
+function toInstructions() {
+  document.getElementById("consent").hidden = true;
+  document.getElementById("intro").hidden = false;
+  window.scrollTo(0, 0);
+}
+
+if (new URLSearchParams(location.search).get("consent") === "given") toInstructions();
+
+document.getElementById("agree").addEventListener("click", () => {
+  tell("consent", { time: new Date().toISOString() });
+  toInstructions();
+});
+
+document.getElementById("begin").addEventListener("click", () => {
+  document.getElementById("intro").hidden = true;
+  main.hidden = false;
+  show();
+});

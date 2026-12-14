@@ -3,6 +3,78 @@ html, body {
   font-family: system-ui, sans-serif;
 }
 
+/* main is a grid, which would otherwise show it while it is hidden behind the instructions */
+[hidden] {
+  display: none !important;
+}
+
+/* Information and consent, first: a document to scroll down, "I agree" at its foot */
+#consent {
+  box-sizing: border-box;
+  max-width: 40em;
+  margin: 0 auto;
+  padding: 2rem 1.25rem 3rem;
+  line-height: 1.5;
+  font-size: 0.95rem;
+}
+
+#consent h1 {
+  margin: 0 0 0.8em;
+  font-size: 1.6rem;
+}
+
+#consent h2 {
+  margin: 1.4em 0 0.4em;
+  font-size: 1.1rem;
+}
+
+#consent p {
+  margin: 0 0 0.8em;
+}
+
+#consent li {
+  margin-bottom: 0.5em;
+}
+
+#agree {
+  display: block;
+  margin: 1.5rem auto 0;
+  padding: 0.6rem 2.5rem;
+  font-size: 1rem;
+  cursor: pointer;
+}
+
+/* The instructions, before the first trial: one column in the middle of the screen */
+#intro {
+  box-sizing: border-box;
+  min-height: 100vh;
+  min-height: 100dvh;
+  max-width: 34em;
+  margin: 0 auto;
+  padding: 2rem 1.25rem;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  line-height: 1.5;
+}
+
+#intro h1 {
+  margin: 0 0 0.5em;
+  font-size: 1.6rem;
+}
+
+#intro p {
+  margin: 0 0 1em;
+}
+
+#begin {
+  align-self: center;
+  margin-top: 1rem;
+  padding: 0.6rem 2.5rem;
+  font-size: 1rem;
+  cursor: pointer;
+}
+
 /* Caption, painting and rating stacked in one screen. A trial starts with the caption alone
    (main has the class "cue", see experiment.js) and goes on, when the caption is clicked,
    with the three of them. The caption and the rating must then stay at the same place on

@@ -7,7 +7,64 @@
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <main class="cue">
+  <!-- Information and consent, first. A DRAFT for the ethics application, adapted from the Abyss's
+       consent form (TestYourself's index.html, the MINT study's approved text): same headings in the
+       same order, and its consent statements kept as close to the committee's wording as this study
+       allows. It covers the Abyss too, since a participant who goes on into it after this task has
+       not seen the Abyss's own form (the `fakegen` project opens straight on this page).
+       To settle before it is used:
+       - the duration (about 10 minutes is an estimate: the task and the demographics);
+       - the approval: once granted, add "This research has been approved (<reference>) by the
+         <committee> (<email>). The University of Sussex has insurance in place to cover its legal
+         liabilities in respect of this study." after the contacts, as the Abyss's form has it;
+       - the credit or payment sentence, once the study has a platform;
+       - what is said of the deception: the captions cannot be explained before the task without
+         giving it away, so the form only says that some aspects are explained at the end (the
+         debrief, on the Abyss's screen after the demographics, says what they were).
+       Agreeing tells the page around the task (`tell("consent")` in experiment.js), which starts
+       keeping and sending the run only then. A page told that consent was already given
+       (`?consent=given`, a run of the Abyss carried on after a reload) skips this screen. -->
+  <section id="consent">
+    <h1>Information and consent</h1>
+
+    <h2>Invitation to take part</h2>
+    <p>Thank you for considering taking part in this study, conducted by Dr Dominique Makowski from the University of Sussex and his team (see contact information below). Taking part is entirely up to you, and you can decide not to without giving a reason.</p>
+
+    <h2>Why have I been invited, and what will I do?</h2>
+    <p>The aim of this study is to understand how people appreciate works of art. You will see a series of paintings, one at a time, each with a caption, and say how beautiful and how meaningful you find each of them. You will then answer a few questions about yourself, such as your age, gender and education. This takes <b>about 10 minutes</b> and is the whole of the study. Some aspects of the study can only be explained once you have finished: you will be told about them at the end.</p>
+    <p>You will then be offered the choice of carrying on through further questionnaires about yourself (the Abyss test), with feedback on your answers along the way. <b>That second part is entirely optional</b>, carries no additional credit or payment, and you can stop anywhere in it.</p>
+    <p>Please make sure that you are attentive and in a quiet environment, and that you have the time to complete the study in one go. You must be 18 or older to take part.</p>
+
+    <h2>What will happen to the results and my personal information?</h2>
+    <p>The group results of this research may be written into a scientific publication. Your anonymity will be ensured in the way described in the consent information below. Please read this information carefully and then, if you wish to take part, please acknowledge that you have fully understood this sheet, and that you consent to take part in the study as it is described here.</p>
+    <p><b>Your answers are recorded as you give them</b>, rather than only at the end: each one is sent for storage the moment it is given. This means that if you stop partway through, or close the tab, the answers you have already given are kept and may be used in the research. Because the study is anonymous, there is no way to find your answers again afterwards, and so no way to take them back.</p>
+    <p>We ask for the day you were born only to work out your star sign for the feedback. It is removed, or reduced to the star sign it gives, before any data are made public.</p>
+    <p>The feedback you are shown in the optional part is for interest only. It is generated from brief questionnaires scored against reference values, and it is not a diagnosis, an assessment or advice. If you are worried about your mood, your health or anything the questions bring up, please speak to your doctor or another qualified professional.</p>
+
+    <h2>Consent</h2>
+    <ul>
+      <li>I understand that by pressing "I agree" below I am agreeing to take part in the University of Sussex research described here, and that I have read and understood this information sheet.</li>
+      <li>I understand that my participation is entirely voluntary, that I can choose not to participate in part or all of the study, and that I can withdraw at any stage without having to give a reason and without being penalised in any way (e.g., if I am a student, my decision whether or not to take part will not affect my grades).</li>
+      <li>I understand that my answers are recorded as I give them, and that since the study is anonymous, it will be impossible to withdraw my data once it has been given, whether or not I finish the study.</li>
+      <li>I understand that some of the questions in the optional part ask about intimate matters (such as bodily functions) or sensitive topics related to mental health (such as hallucinations and thoughts about death), and that I can stop at any point if I would rather not answer them.</li>
+      <li>I understand that my personal data will be used for the purposes of this research study and will be handled in accordance with Data Protection legislation. I understand that the University's Privacy Notice provides further information on how the University uses personal data in its research.</li>
+      <li>I understand that my collected data will be stored in a de-identified way. De-identified data may be made publicly available through secured scientific online data repositories.</li>
+      <li>By participating, I agree to follow the instructions and provide honest answers. If I do not wish to participate, or don't have the time, I can simply close my browser.</li>
+    </ul>
+
+    <p>For further information about this research, or if you have any concerns, please contact Dr Dominique Makowski (<i>D.Makowski@sussex.ac.uk</i>).</p>
+
+    <button id="agree">I agree</button>
+  </section>
+
+  <!-- The instructions, before the first trial (experiment.js shows the trials on "Start") -->
+  <section id="intro" hidden>
+    <h1>The Gallery</h1>
+    <p>You are going to see a series of paintings, one at a time. Each comes with a caption, like the notice beside a painting in a museum, saying what it is and who made it.</p>
+    <p>Read the caption, then click on it (or tap it) to see the painting, and say how beautiful and how meaningful you find it. There are no right or wrong answers: it is your own taste that matters.</p>
+    <button id="begin">Start</button>
+  </section>
+  <main class="cue" hidden>
     <div id="label"><img id="logo" alt=""><div><p id="what"></p><p id="who"></p></div></div>
     <div id="stage"><img id="image" alt=""></div>
     <div id="rating">
