@@ -1,6 +1,6 @@
 # FakeGen
 
-A behavioural task to measure **anti-AI bias** more directly than a questionnaire can: how much being told that a stimulus is AI-generated, rather than human-made, lowers its appraisal (attractiveness, beauty, arousal, quality…), across kinds of content (faces, art, text/chats, erotic, negative…). It is the behavioural counterpart of the self-report **BAIT** (Beliefs about AI Technology).
+General "Fakeness" Task. A behavioural task to measure **anti-AI bias** more directly than a questionnaire can: how much being told that a stimulus is AI-generated, rather than human-made, lowers its appraisal (attractiveness, beauty, arousal, quality…), across kinds of content (faces, art, text/chats, erotic, negative…). It is the behavioural counterpart of the self-report **BAIT** (Beliefs about AI Technology).
 
 ## Status
 
@@ -36,7 +36,7 @@ To do later:
 
 Ideas about how a trial is displayed, timed or logged go in comments in `experiment/experiment.js`, next to the trial's code, not here.
 
-Undecided: whether the implementation stays in this repo or moves to TestYourself (`C:\Users\domma\Dropbox\Software\TestYourself`) as a level of the Abyss. Don't commit to either without asking.
+In the Abyss: being prototyped (December 2026) as a level of TestYourself (`C:\Users\domma\Dropbox\Software\TestYourself`) that keeps the task here. The Abyss shows this repo's own page, served at `realitybendinglab.com/FakeGen/experiment/` (the same domain as the Abyss), in a frame over the whole window (the Abyss's banner and gauge hidden under it), so that the task looks like this page rather than a part of the Abyss; nothing of the task is copied there. `experiment.js` tells the page around it each trial as it is done and, at the end, all of them (`tell`, `postMessage`), but only a page on the lab's own sites or localhost (`HOSTS`); run alone, it tells nobody. The Abyss saves the trials in its own file, under its participant code. On its side: `content/block_fakegen.js` (the briefing, the frame, and the screen after it with the credit and a draft debrief) and the `fakegen` project (`?project=fakegen`): the task, then the demographics, then that screen, then the rest of the Abyss, optional. So a change to `experiment.js` is live in the Abyss as soon as it is pushed: freeze it while data are being collected. To try a local change of it inside a local Abyss, serve both from one port (the Abyss at `/`, this repo at `/FakeGen/`) and add `&frame=http://localhost:<port>/FakeGen/experiment/` to the Abyss's link. Whether the study is finally run this way is still to be decided: don't commit to it without asking.
 
 ## Why
 

@@ -46,6 +46,26 @@ const meaning = document.getElementById("meaning");
 const next = document.getElementById("next");
 const data = [];
 let t = 0;
+
+// Run inside another page, as a level of the Abyss (TestYourself, content/block_fakegen.js, which
+// shows this page in a frame), the task tells that page each rating as it is given and, at the
+// end, hands it all of them, which that page saves with the rest of its run. Only a page on one
+// of these sites is told, so a page of anybody else's framing the task hears nothing. Run alone,
+// it tells nobody (the data are only logged, at the end).
+const HOSTS = [
+  /^https:\/\/realitybendinglab\.com$/,
+  /^https:\/\/realitybending\.github\.io$/,
+  /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/, // a local copy of the Abyss, for testing
+];
+const host = (() => {
+  if (window.parent === window || !document.referrer) return null;
+  const origin = new URL(document.referrer).origin;
+  return HOSTS.some((one) => one.test(origin)) ? origin : null;
+})();
+
+function tell(kind, body) {
+  if (host) window.parent.postMessage({ task: "FakeGen", kind, ...body }, host);
+}
 let start;
 let rtCaption;
 let moved; // whether the Beauty slider was moved
@@ -107,7 +127,7 @@ meaning.addEventListener("click", (event) => {
 });
 
 next.addEventListener("click", () => {
-  data.push({
+  const record = {
     item: trials[t].file,
     condition: trials[t].condition,
     line1: trials[t].line1,
@@ -117,10 +137,15 @@ next.addEventListener("click", () => {
     meaning: Number(chosen.value),
     rt_caption: rtCaption,
     rt: Math.round(performance.now() - start), // from the click on the caption
-  });
+  };
+  data.push(record);
+  tell("trial", { trial: record, done: t + 1, of: trials.length });
   t++;
   if (t < trials.length) {
     show();
+  } else if (host) {
+    main.innerHTML = ""; // the page around the task takes over from here
+    tell("end", { trials: data });
   } else {
     main.innerHTML = "<p>End of the prototype.</p>";
     console.log(data);
